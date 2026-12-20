@@ -80,6 +80,22 @@ export class SessionRegistry {
     return session;
   }
 
+  /**
+   * Keep a session alive without counting it as a new activity.
+   * Used by the Claude Desktop watcher, which has no real events to report.
+   */
+  touchSession(sessionId: string, pid?: number): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session) return false;
+    session.lastActivityAt = Date.now();
+    if (pid !== undefined) session.pid = pid;
+    if (session.status !== 'active') {
+      session.status = 'active';
+      this.notifyChange();
+    }
+    return true;
+  }
+
   endSession(sessionId: string): boolean {
     const existed = this.sessions.delete(sessionId);
     if (existed) {

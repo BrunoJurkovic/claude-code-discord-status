@@ -55,6 +55,7 @@ export interface AppConfig {
   removeTimeout: number;
   updateCheck: boolean;
   preset: string;
+  desktop: boolean;
 }
 
 export interface HealthResponse {

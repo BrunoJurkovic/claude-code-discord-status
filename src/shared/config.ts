@@ -17,6 +17,7 @@ interface ConfigFile {
   removeTimeout?: number;
   updateCheck?: boolean;
   preset?: string;
+  desktop?: boolean;
 }
 
 export function loadConfig(): AppConfig {
@@ -35,6 +36,9 @@ export function loadConfig(): AppConfig {
     process.env.CLAUDE_PRESENCE_UPDATE_CHECK ?? process.env.CLAUDE_DISCORD_UPDATE_CHECK;
   const updateCheck =
     updateCheckEnv !== undefined ? updateCheckEnv !== '0' : (fileConfig.updateCheck ?? true);
+
+  const desktopEnv = process.env.CLAUDE_PRESENCE_DESKTOP;
+  const desktop = desktopEnv !== undefined ? desktopEnv !== '0' : (fileConfig.desktop ?? false);
 
   return {
     discordClientId:
@@ -56,5 +60,6 @@ export function loadConfig(): AppConfig {
       process.env.CLAUDE_DISCORD_PRESET ??
       fileConfig.preset ??
       'minimal',
+    desktop,
   };
 }

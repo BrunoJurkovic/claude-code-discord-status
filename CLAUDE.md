@@ -40,13 +40,15 @@ src/
 │   ├── server.ts          # HTTP API (health, sessions CRUD)
 │   ├── sessions.ts        # SessionRegistry — in-memory session store
 │   ├── resolver.ts        # Presence resolver — turns sessions into Discord activity
+│   ├── desktop-watcher.ts # Polls the process list to show Claude Desktop (no hooks)
 │   └── discord.ts         # Discord RPC wrapper with auto-reconnect
 ├── hooks/
 │   └── claude-hook.sh     # Bash hook script — maps lifecycle events to HTTP POSTs
 └── shared/
     ├── types.ts           # All interfaces and types
     ├── constants.ts       # Ports, timeouts, image keys, message pools
-    └── config.ts          # Config file + env var loader
+    ├── config.ts          # Config file + env var loader
+    └── autostart.ts       # Start the daemon at login (Windows Startup / macOS LaunchAgent)
 
 tests/
 ├── daemon/
