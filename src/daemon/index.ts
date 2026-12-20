@@ -6,6 +6,7 @@ import { SessionRegistry } from './sessions.js';
 import { resolvePresence } from './resolver.js';
 import { DiscordClient } from './discord.js';
 import { createDaemonServer } from './server.js';
+import { DesktopWatcher } from './desktop-watcher.js';
 import { VERSION } from '../shared/version.js';
 import { checkForUpdate } from '../shared/update-checker.js';
 import type { UpdateCheckResult } from '../shared/types.js';
@@ -59,6 +60,9 @@ const staleInterval = setInterval(() => {
   registry.checkStaleSessions(config.idleTimeout, config.removeTimeout);
 }, config.staleCheckInterval);
 
+// Claude Desktop detection (opt-in: it has no hooks, so we poll the process list)
+const desktopWatcher = config.desktop ? new DesktopWatcher(registry) : null;
+
 // Background update checks
 void runUpdateCheck();
 const updateCheckInterval = setInterval(() => void runUpdateCheck(), UPDATE_CHECK_INTERVAL);
@@ -68,6 +72,7 @@ async function shutdown(): Promise<void> {
   console.log('Shutting down...');
   clearInterval(staleInterval);
   clearInterval(updateCheckInterval);
+  desktopWatcher?.stop();
 
   server.close();
   await discord.destroy();
@@ -92,6 +97,9 @@ process.on('SIGTERM', () => void shutdown());
 server.listen(config.daemonPort, '127.0.0.1', () => {
   console.log(`Daemon listening on http://127.0.0.1:${config.daemonPort}`);
 });
+
+desktopWatcher?.start();
+if (desktopWatcher) console.log('Claude Desktop detection enabled');
 
 discord.connect().catch((err) => {
   console.error('Initial Discord connection failed:', err);

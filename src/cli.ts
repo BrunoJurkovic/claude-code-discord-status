@@ -41,6 +41,7 @@ import {
   writePendingChangelog,
 } from './shared/changelog.js';
 import type { HealthResponse } from './shared/types.js';
+import { enableAutostart, disableAutostart } from './shared/autostart.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -434,6 +435,26 @@ async function setup(): Promise<void> {
     process.exit(0);
   }
 
+  // Claude Desktop detection (no hooks — the daemon polls the process list)
+  let existingDesktop = false;
+  if (existingConfig) {
+    try {
+      existingDesktop = JSON.parse(readFileSync(CONFIG_FILE, 'utf-8')).desktop === true;
+    } catch {
+      // ignore
+    }
+  }
+
+  const desktopChoice = await p.confirm({
+    message: 'Also show Claude Desktop (the app) on Discord?',
+    initialValue: existingDesktop,
+  });
+
+  if (p.isCancel(desktopChoice)) {
+    p.cancel('Setup cancelled.');
+    process.exit(0);
+  }
+
   // Custom Discord app — last, defaults to No
   let resolvedClientId = DEFAULT_DISCORD_CLIENT_ID;
   if (existingConfig) {
@@ -490,10 +511,12 @@ async function setup(): Promise<void> {
     discordClientId: resolvedClientId,
     daemonPort: DEFAULT_PORT,
     preset: presetChoice,
+    desktop: desktopChoice,
     daemonPath: resolve(__dirname, 'daemon', 'index.js'),
   };
   writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), 'utf-8');
   p.log.success(`Config written to ${CONFIG_FILE}`);
+  applyDesktopAutostart(desktopChoice);
 
   // --- Installation ---
 
@@ -645,6 +668,13 @@ async function uninstall(): Promise<void> {
     process.exit(0);
   }
 
+  // Remove start at login (Claude Desktop mode)
+  try {
+    if (disableAutostart()) p.log.success('Removed start at login');
+  } catch {
+    p.log.warn('Could not remove start at login');
+  }
+
   // Stop daemon
   const pid = getDaemonPid();
   if (pid) {
@@ -714,6 +744,94 @@ async function uninstall(): Promise<void> {
   p.outro('Uninstall complete.');
 }
 
+/** Claude Desktop has no hooks, so the daemon must start at login on its own. */
+function applyDesktopAutostart(enabled: boolean): void {
+  try {
+    if (enabled) {
+      const file = enableAutostart({
+        nodePath: process.execPath,
+        daemonPath: resolve(__dirname, 'daemon', 'index.js'),
+        logPath: LOG_FILE,
+      });
+      if (file) p.log.success(`Daemon will start at login (${file})`);
+      else p.log.info('Start at login is not supported on this platform');
+    } else if (disableAutostart()) {
+      p.log.success('Removed start at login');
+    }
+  } catch {
+    p.log.warn('Could not update start at login');
+  }
+}
+
+async function restartDaemonIfRunning(startIfStopped = false): Promise<void> {
+  const pid = getDaemonPid();
+  if (pid || startIfStopped) {
+    if (pid) {
+      try {
+        process.kill(pid, 'SIGTERM');
+        await waitForProcessExit(pid);
+      } catch {
+        // ignore
+      }
+    }
+
+    const daemonPath = resolve(__dirname, 'daemon', 'index.js');
+    if (existsSync(daemonPath)) {
+      mkdirSync(CONFIG_DIR, { recursive: true });
+      const { openSync } = await import('node:fs');
+      const logFd = openSync(LOG_FILE, 'a');
+      const child = spawn('node', [daemonPath], {
+        detached: true,
+        stdio: ['ignore', logFd, logFd],
+        env: { ...process.env },
+        windowsHide: true,
+      });
+      child.unref();
+      p.log.success(`Daemon ${pid ? 'restarted' : 'started'} (PID ${child.pid})`);
+    }
+  }
+}
+
+async function setDesktop(arg?: string): Promise<void> {
+  p.intro(`claude-presence v${VERSION}`);
+
+  let existingConfig: Record<string, unknown> = {};
+  try {
+    if (existsSync(CONFIG_FILE)) {
+      existingConfig = JSON.parse(readFileSync(CONFIG_FILE, 'utf-8'));
+    }
+  } catch {
+    // ignore
+  }
+
+  let enabled: boolean;
+  if (arg === 'on' || arg === 'off') {
+    enabled = arg === 'on';
+  } else {
+    const choice = await p.confirm({
+      message: 'Show Claude Desktop (the app) on Discord too?',
+      initialValue: existingConfig.desktop === true,
+    });
+    if (p.isCancel(choice)) {
+      p.cancel('Cancelled.');
+      process.exit(0);
+    }
+    enabled = choice;
+  }
+
+  existingConfig.desktop = enabled;
+  existingConfig.daemonPath = resolve(__dirname, 'daemon', 'index.js');
+  mkdirSync(CONFIG_DIR, { recursive: true });
+  writeFileSync(CONFIG_FILE, JSON.stringify(existingConfig, null, 2), 'utf-8');
+  p.log.success(`Claude Desktop detection ${enabled ? 'enabled' : 'disabled'}`);
+
+  applyDesktopAutostart(enabled);
+
+  // Claude Desktop has no hooks to bring the daemon up, so start it now
+  await restartDaemonIfRunning(enabled);
+  p.outro();
+}
+
 async function changePreset(presetArg?: string): Promise<void> {
   p.intro(`claude-presence v${VERSION}`);
 
@@ -773,31 +891,7 @@ async function changePreset(presetArg?: string): Promise<void> {
   writeFileSync(CONFIG_FILE, JSON.stringify(existingConfig, null, 2), 'utf-8');
   p.log.success(`Message style set to ${PRESETS[selectedPreset].label}`);
 
-  // Restart daemon if running
-  const pid = getDaemonPid();
-  if (pid) {
-    try {
-      process.kill(pid, 'SIGTERM');
-      await waitForProcessExit(pid);
-    } catch {
-      // ignore
-    }
-
-    const daemonPath = resolve(__dirname, 'daemon', 'index.js');
-    if (existsSync(daemonPath)) {
-      mkdirSync(CONFIG_DIR, { recursive: true });
-      const { openSync } = await import('node:fs');
-      const logFd = openSync(LOG_FILE, 'a');
-      const child = spawn('node', [daemonPath], {
-        detached: true,
-        stdio: ['ignore', logFd, logFd],
-        env: { ...process.env },
-        windowsHide: true,
-      });
-      child.unref();
-      p.log.success(`Daemon restarted (PID ${child.pid})`);
-    }
-  }
+  await restartDaemonIfRunning();
 
   p.outro();
 }
@@ -883,6 +977,7 @@ function showHelp(): void {
       'stop             Stop the daemon',
       'status           Show daemon status and sessions',
       'preset [name]    Change message style',
+      'desktop [on|off] Show Claude Desktop on Discord',
       'doctor [--fix]   Diagnose and fix issues',
       'update           Update to the latest version',
       'uninstall        Remove all hooks and config',
@@ -916,6 +1011,9 @@ switch (command) {
     break;
   case 'preset':
     await changePreset(args[1]);
+    break;
+  case 'desktop':
+    await setDesktop(args[1]);
     break;
   case 'doctor':
     await doctor();

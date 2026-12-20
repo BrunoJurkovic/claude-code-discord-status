@@ -17,6 +17,7 @@ describe('loadConfig', () => {
     delete process.env.CLAUDE_PRESENCE_PORT;
     delete process.env.CLAUDE_PRESENCE_UPDATE_CHECK;
     delete process.env.CLAUDE_PRESENCE_PRESET;
+    delete process.env.CLAUDE_PRESENCE_DESKTOP;
     // Clean old env vars
     delete process.env.CLAUDE_DISCORD_CLIENT_ID;
     delete process.env.CLAUDE_DISCORD_PORT;
@@ -109,6 +110,21 @@ describe('loadConfig', () => {
     const config = await loadConfig();
     expect(config.discordClientId).toBe('1472915568930848829');
     expect(config.daemonPort).toBe(19452);
+  });
+
+  it('disables Claude Desktop detection by default', async () => {
+    vi.mocked(existsSync).mockReturnValue(false);
+    expect((await loadConfig()).desktop).toBe(false);
+  });
+
+  it('reads desktop from config file, env var overrides it', async () => {
+    vi.mocked(existsSync).mockReturnValue(true);
+    vi.mocked(readFileSync).mockReturnValue(JSON.stringify({ desktop: true }));
+    expect((await loadConfig()).desktop).toBe(true);
+
+    vi.resetModules();
+    process.env.CLAUDE_PRESENCE_DESKTOP = '0';
+    expect((await loadConfig()).desktop).toBe(false);
   });
 
   it('defaults preset to minimal', async () => {

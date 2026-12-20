@@ -70,6 +70,18 @@ Setup will:
 
 The daemon auto-restarts when needed — if it gets killed (system restart, sleep/wake), the next Claude Code session brings it back automatically.
 
+## Claude Desktop
+
+Claude Desktop (the app) has no lifecycle hooks, so the daemon can detect it from the process list instead (every 15 s, on Windows and macOS). Turn it on during `setup`, or any time with:
+
+```bash
+claude-presence desktop on    # or: off
+```
+
+Turning it on also makes the daemon start at login (a hidden script in the Windows Startup folder, or a LaunchAgent on macOS), since there are no Claude Code hooks to bring it back after a reboot. `desktop off` and `uninstall` remove it.
+
+While the app is open, your card shows a "Chatting on Claude Desktop" session in your chosen message style. It ends when you quit the app. Because there are no hooks, the card can't show live tool activity (editing, running commands) for Desktop chats.
+
 ## Upgrading from v1.x
 
 ```bash
